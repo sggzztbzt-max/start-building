@@ -1,0 +1,80 @@
+version: '3.9'
+
+services:
+  backend:
+    build:
+      context: ./neurochat/backend/enhanced-ai-pipeline
+      dockerfile: Dockerfile
+    env_file:
+      - ./neurochat/backend/enhanced-ai-pipeline/.env
+    environment:
+      - NODE_ENV=production
+      - PORT=12000
+      - WORKSPACE_DIR=/workspace
+    volumes:
+      - workspaces:/workspace
+    ports:
+      - "12000:12000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:12000/api/v1/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./neurochat/frontend
+      dockerfile: Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+      code-server:
+        condition: service_started
+    environment:
+      - NGINX_PORT=8080
+    ports:
+      - "8080:8080"
+    volumes:
+      - workspaces:/workspace:ro
+
+  code-server:
+    image: codercom/code-server:4.92.2
+    environment:
+      - PASSWORD=${CODE_SERVER_PASSWORD:-neurochat}
+      - TZ=UTC
+    command: ["--bind-addr", "0.0.0.0:8080", "--auth", "password", "--base-path", "/code"]
+    volumes:
+      - workspaces:/workspace
+      - ./neurochat:/home/coder/project
+    working_dir: /workspace
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/code/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Optional Redis
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+
+  # Optional MongoDB
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodata:/data/db
+
+volumes:
+  workspaces:
+  redisdata:
+  mongodata:
